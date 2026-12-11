@@ -1,0 +1,51 @@
+{
+  "field": {
+    "width": 960,
+    "height": 600,
+    "maxDeltaSeconds": 0.05
+  },
+  "player": {
+    "speed": 260,
+    "radius": 15
+  },
+  "bullet": {
+    "speed": 620,
+    "radius": 4,
+    "damage": 1,
+    "intervalSeconds": 0.16,
+    "maxCount": 50
+  },
+  "enemy": {
+    "speed": 78,
+    "radius": 17,
+    "hp": 3,
+    "spawnIntervalSeconds": 0.85,
+    "maxCount": 100,
+    "spawnMargin": 24
+  },
+  "visual": {
+    "gridSpacing": 40,
+    "aimLength": 26,
+    "lineWidth": 2,
+    "hpPipWidth": 5,
+    "hpPipHeight": 4,
+    "hpPipGap": 3,
+    "hpPipOffset": 8,
+    "background": "#111923",
+    "grid": "#20303e",
+    "player": "#65c8ff",
+    "bullet": "#ffe6a3",
+    "enemy": "#d97575",
+    "enemyHit": "#f5b5a6",
+    "hpEmpty": "#394451"
+  },
+  "touch": {
+    "stickRadius": 65,
+    "deadZone": 0.16,
+    "knobRadius": 24,
+    "guideInset": 105,
+    "guideOpacity": 0.36,
+    "activeOpacity": 0.65,
+    "color": "#c2d8eb"
+  }
+}
