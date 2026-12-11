@@ -1,97 +1,181 @@
 (()=>{
-const $=id=>document.getElementById(id),c=$("game"),ctx=c.getContext("2d"),W=960,H=600;
-const P={speed:235,grab:65,punch:1,throwRange:310,throwSpeed:680,blastRadius:135,blastDamage:1,range:520,dashSpeed:1150,damage:4,damageGain:2,speedGain:.1,maxSpeed:2.2,hp:5,inv:.8,arcOut:150,arcSide:115,arcIn:90,minArcTime:.30};
-const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),unit=(x,y)=>{const d=Math.hypot(x,y);return d?[x/d,y/d]:[1,0]},pt=(x,y)=>({x:clamp(x,22,W-22),y:clamp(y,22,H-22)});
-let player={},enemies=[],objects=[],shots=[],throws=[],fx=[],trail=[],held=null,dash=null,previous=null,chain=0,best=0,totalDamage=0,mode="ready",last=performance.now(),keys=new Set(),sticks={},touch=matchMedia("(pointer:coarse)").matches,aim={x:600,y:300},dir=[1,0],cool=0,messageTime=0,wait=0,testMode=false,incoming=[1,0];
-function say(s){$("message").textContent=s;messageTime=2.5;}
-function enemy(x,y,type,stock=0){const hp={melee:5,ranged:5,heavy:15,boss:60}[type];return{x,y,type,r:type==="boss"?34:type==="heavy"?24:17,hp,maxHp:hp,stock,wind:0,cd:.7,ax:1,ay:0};}
-function reset(test=false){
-testMode=test;Object.assign(player,{x:110,y:300,hp:P.hp,inv:0});
-enemies=test?[enemy(245,300,"melee",1),enemy(450,300,"boss",4),enemy(565,155,"melee",1),enemy(575,430,"ranged",1),enemy(350,115,"melee",1),enemy(335,485,"heavy",2)]:[enemy(240,300,"melee"),enemy(370,130,"melee"),enemy(410,200,"melee"),enemy(510,125,"ranged"),enemy(535,430,"ranged"),enemy(590,210,"heavy"),enemy(665,400,"melee"),enemy(770,260,"boss"),enemy(820,125,"ranged"),enemy(810,440,"melee")];
-objects=(test?[[155,150],[160,450]]:[[175,160],[200,445],[360,350],[540,330],[665,100],[830,525],[700,505]]).map(([x,y])=>({x,y,r:18,box:true,stock:0}));
-shots=[];throws=[];fx=[];trail=[];held=dash=previous=null;chain=best=totalDamage=0;cool=wait=0;keys.clear();sticks={};aim={x:245,y:300};dir=[1,0];incoming=[1,0];mode="ready";last=performance.now();
-$("overlay").style.display="flex";$("headline").textContent=test?"CHAIN LAB":"STAGE 01";$("sub").textContent=test?"電磁化済みの敵で連鎖を試す":"敵を全滅させよう";$("start").textContent="開始";say(test?"一度Spaceを押して連鎖を試そう":"敵や鉄箱を掴んで投げよう");draw();
+const root=document.getElementById("front05"),$=s=>root.querySelector("#"+s),cv=$("field"),ctx=cv.getContext("2d"),map=$("map").getContext("2d");
+const VW=960,W=1700,H=600,F=520,G=503,LEFT=100,LIMIT=50;
+const P={move:290,jump:470,gravity:1050,sword:100,grab:88,bulletGrab:130,throwRange:620,throwSpeed:900,blast:145,range:560,dashSpeed:1150,gain:.25,maxSpeed:3.4,downTime:3};
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y),unit=(x,y)=>{let d=Math.hypot(x,y);return d>.001?[x/d,y/d]:[1,0]},pt=(x,y)=>({x:clamp(x,LEFT,W-18),y:clamp(y,18,G)});
+let p,es,bs,anchors,pads,held,throws,dash,prev,hang,trail,fx,keys=new Set(),grip,aimScreen,cam,mode,chain,best,kills,downs,base,elapsed,spawn,spawnID,cool,scool,wait,incoming,msgTime,last=performance.now(),baseAlert;
+function say(s){$("msg").textContent=s;msgTime=2.2}
+function enemy(type,x,y=G){let air=type==="fly"||type==="flygun",heavy=type==="heavy",hp=heavy?20:type==="gun"||type==="flygun"?6:7;return{kind:"enemy",type,x,y,height:y,air,hp,max:hp,r:heavy?25:17,stock:0,v:heavy?24:air?39:46,shoot:type==="gun"||type==="flygun",cd:1.4,hitcd:0}}
+function overlay(t,s,b){$("overlay").style.display="flex";$("headline").textContent=t;$("sub").textContent=s;$("start").textContent=b}
+function reset(){
+p={x:170,y:G,vx:0,vy:0,hp:5,inv:0,down:0};base=12;cam=0;aimScreen={x:520,y:270};grip=false;
+es=[enemy("ground",385),enemy("ground",560),enemy("gun",760),enemy("fly",680,220),enemy("flygun",900,130),enemy("ground",1350),enemy("fly",1500,250)];
+bs=[];anchors=[[310,185],[590,95],[835,165],[1120,120],[1480,175]].map(([x,y])=>({kind:"anchor",x,y,r:21,stock:0}));
+pads=[155,420,690,990,1280,1550].map(x=>({x,y:G,timer:0,box:{kind:"box",x,y:G,r:17}}));
+held=dash=prev=hang=null;throws=[];trail=[];fx=[];keys.clear();incoming=[1,0];
+chain=best=kills=downs=elapsed=spawnID=cool=scool=wait=baseAlert=0;spawn=1.2;mode="ready";last=performance.now();
+overlay("FRONTLINE","右から侵攻する敵を迎撃し、左端の拠点を守れ！","開始");say("右へ進んで先制攻撃できます");draw()
 }
-function toggle(){if(mode==="dead"||mode==="clear")reset(testMode);mode=mode==="play"?"pause":"play";keys.clear();sticks={};last=performance.now();$("overlay").style.display=mode==="play"?"none":"flex";$("headline").textContent="PAUSE";$("sub").textContent="一時停止";$("start").textContent=mode==="play"?"一時停止":"再開";if(mode==="play")c.focus({preventScroll:true});}
-$("start").onclick=toggle;$("reset").onclick=()=>{reset(testMode);toggle();};$("test").onclick=()=>{reset(true);toggle();};$("normal").onclick=()=>{reset(false);toggle();};
-function circle(x,y,r,color){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=color;ctx.fill();}
-function ring(x,y,r,color,w=2){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();}
-function line(x,y,nx,ny,color,w=2){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(nx,ny);ctx.strokeStyle=color;ctx.lineWidth=w;ctx.stroke();}
-function text(s,x,y,color,size=16){ctx.font="bold "+size+"px system-ui";ctx.textAlign="center";ctx.fillStyle=color;ctx.fillText(s,x,y);}
-function effect(x,y,r,type,label=""){fx.push({x,y,r,type,label,life:.42,total:.42});}
-function face(){return touch?dir:unit(aim.x-player.x,aim.y-player.y);}
-function alive(e){return enemies.includes(e)&&e.hp>0;}
-function flying(e){return throws.some(q=>q.body===e);}
-function damage(e,n){if(!alive(e))return 0;const actual=Math.min(e.hp,n);e.hp-=actual;e.wind=0;if(e.hp<=0){enemies.splice(enemies.indexOf(e),1);if(held===e)held=null;effect(e.x,e.y,e.r+12,"hit");}return actual;}
-function hurt(){if(dash||wait>0||player.inv>0)return;player.hp=Math.max(0,player.hp-1);player.inv=P.inv;say("被弾！");}
-function hitTime(x,y,nx,ny,e,r){const dx=nx-x,dy=ny-y,ox=x-e.x,oy=y-e.y,a=dx*dx+dy*dy,b=ox*dx+oy*dy,k=ox*ox+oy*oy-r*r;if(k<=0)return 0;if(!a)return Infinity;const d=b*b-a*k;if(d<0)return Infinity;const t=(-b-Math.sqrt(d))/a;return t>=0&&t<=1?t:Infinity;}
-function segment(body,x,y,ux,uy,len){let d=len;if(ux>0)d=Math.min(d,(W-24-x)/ux);if(ux<0)d=Math.min(d,(24-x)/ux);if(uy>0)d=Math.min(d,(H-24-y)/uy);if(uy<0)d=Math.min(d,(24-y)/uy);d=Math.max(0,d);const nx=x+ux*d,ny=y+uy*d;let b=Infinity;for(const e of enemies)if(e!==body&&e!==held&&!flying(e))b=Math.min(b,hitTime(x,y,nx,ny,e,e.r+body.r));return b!==Infinity?{x:x+ux*d*b,y:y+uy*d*b,d:d*b,hit:true}:{x:nx,y:ny,d,hit:d<len};}
-function blast(x,y){effect(x,y,P.blastRadius,"blast");let added=0;for(const e of [...enemies]){if(e===held||flying(e)||dist(e,{x,y})>P.blastRadius+e.r)continue;damage(e,P.blastDamage);if(alive(e)){e.stock++;added++;}}say("電磁爆発：ストック ＋"+added);}
-function grabTarget(){let target=null,b=Infinity;const[ux,uy]=face();for(const e of [...enemies,...objects]){if(e.type==="boss"||e.type==="heavy"||flying(e))continue;const d=dist(player,e);if(d>P.grab+e.r)continue;const s=d+(1-((e.x-player.x)*ux+(e.y-player.y)*uy)/Math.max(1,d))*65;if(s<b){b=s;target=e;}}return target;}
-function attack(){if(mode!=="play"||dash||wait>0||cool>0)return;cool=.24;const[ux,uy]=face();if(held){const e=held;held=null;const x=clamp(player.x+ux*27,24,W-24),y=clamp(player.y+uy*27,24,H-24);throws.push({body:e,x,y,ux,uy,left:P.throwRange});say("電磁投擲");return;}
-const e=grabTarget();effect(player.x+ux*30,player.y+uy*30,34,"hit");if(!e){const big=enemies.filter(a=>["boss","heavy"].includes(a.type)&&dist(player,a)<=P.grab+a.r&&!flying(a)).sort((a,b)=>dist(player,a)-dist(player,b))[0];if(big){damage(big,P.punch);say("大型敵への近接攻撃");}else say("掴める対象に近づこう");return;}if(!e.box){damage(e,P.punch);if(!alive(e))return;}e.stock++;held=e;say(e.box?"鉄箱を保持":"敵を保持・電磁化＋1");}
-function choose(initial,exclude=null){let b=Infinity,t=null;const[ux,uy]=face();for(const e of enemies){if(e===exclude||!e.stock||e===held||flying(e))continue;const d=dist(player,e);if(d>P.range)continue;const score=initial?(touch?d+(1-((e.x-player.x)*ux+(e.y-player.y)*uy)/Math.max(1,d))*250:dist(e,aim)):d;if(score<b){b=score;t=e;}}return t;}
-function bezier(a,b,c,d,t){const u=1-t;return{x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y};}
-function makeDash(target,curved){
-const a={x:player.x,y:player.y},end=pt(target.x,target.y),[ux,uy]=incoming,[tx,ty]=unit(end.x-a.x,end.y-a.y);
-let b=a,d=end;
-if(curved){
-const side=(W/2-a.x)*(-uy)+(H/2-a.y)*ux>=0?1:-1;
-const nx=-uy*side,ny=ux*side;
-b=pt(a.x+ux*P.arcOut+nx*P.arcSide*.45,a.y+uy*P.arcOut+ny*P.arcSide*.45);
-d=pt(end.x-tx*P.arcIn+nx*P.arcSide,end.y-ty*P.arcIn+ny*P.arcSide);
-}else{b={x:a.x+(end.x-a.x)/3,y:a.y+(end.y-a.y)/3};d={x:a.x+2*(end.x-a.x)/3,y:a.y+2*(end.y-a.y)/3};}
-let len=0,q=a;for(let i=1;i<=24;i++){const z=bezier(a,b,d,end,i/24);len+=dist(q,z);q=z;}
-return{target,a,b,c:d,end,elapsed:0,duration:Math.max(curved?P.minArcTime:.08,len/(P.dashSpeed*Math.min(P.maxSpeed,1+chain*P.speedGain)))};
+function start(){if(mode==="dead"||mode==="clear")reset();mode="play";last=performance.now();keys.clear();$("overlay").style.display="none";cv.focus({preventScroll:true})}
+function end(won){mode=won?"clear":"dead";keys.clear();overlay(won?"DEFENSE CLEAR":"BASE DESTROYED","撃破 "+kills+"体 ／ 最大 "+best+" CHAIN ／ 気絶 "+downs+"回","再挑戦")}
+function airDash(){return !!dash||wait>0}
+function aim(){return{x:aimScreen.x+cam,y:aimScreen.y}}
+function face(){let a=aim();return unit(a.x-p.x,a.y-p.y)}
+function flying(e){return throws.some(q=>q.body===e)}
+function alive(e){return es.includes(e)||bs.includes(e)||anchors.includes(e)}
+function effect(x,y,r,col,label="",life=.42){fx.push({x,y,r,col,label,life,max:life})}
+function damage(e,n){if(!es.includes(e))return;e.hp-=n;if(e.hp<=0){es.splice(es.indexOf(e),1);if(held===e)held=null;kills++;effect(e.x,e.y,e.r+15,"#f4d276")}}
+function hurt(){
+if(airDash()||p.inv>0||p.down>0)return;
+p.hp=Math.max(0,p.hp-1);p.inv=.85;effect(p.x,p.y,32,"#ff7777","-1 HP");
+if(p.hp===0){p.down=P.downTime;downs++;held=null;hang=null;grip=false;p.vx*=.3;say("気絶！ 3秒間行動不能")}
+else say("被弾！")
 }
-function begin(){if(mode!=="play"||dash||wait>0)return;if(held){say("保持中の対象を投げよう");return;}const target=choose(true);if(!target){say("範囲内に電磁化した敵がいない");return;}chain=0;totalDamage=0;previous=null;dash=makeDash(target,false);trail=[];say("電磁連鎖 START！");}
-function finish(){dash=null;wait=0;say(chain+" CHAIN / 合計ダメージ "+totalDamage);}
-function next(){const target=choose(false,previous);if(!target){finish();return;}dash=makeDash(target,true);}
-function impact(e){e.stock--;previous=e;chain++;best=Math.max(best,chain);const n=P.damage+(chain-1)*P.damageGain;totalDamage+=damage(e,n);effect(e.x,e.y,Math.min(110,35+chain*11),"dash","-"+n);dash=null;if(choose(false,previous))wait=.045;else finish();}
-function point(e){const r=c.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height};}
-function sv(s){if(!s)return[0,0];const x=s.x-s.ox,y=s.y-s.oy,d=Math.hypot(x,y);if(d<8)return[0,0];const k=Math.min(1,d/60);return[x/d*k,y/d*k];}
-c.addEventListener("contextmenu",e=>e.preventDefault());c.addEventListener("pointerdown",e=>{if(mode!=="play")return;c.focus({preventScroll:true});const pos=point(e);if(e.pointerType!=="mouse"){e.preventDefault();touch=true;const k=pos.x<W/2?"move":"aim";if(!sticks[k]){sticks[k]={id:e.pointerId,ox:pos.x,oy:pos.y,...pos};c.setPointerCapture(e.pointerId);}return;}touch=false;aim=pos;if(e.button===0)attack();if(e.button===2)begin();});
-c.addEventListener("pointermove",e=>{const pos=point(e);if(e.pointerType==="mouse"){touch=false;aim=pos;return;}for(const[k,s]of Object.entries(sticks))if(s.id===e.pointerId){Object.assign(s,pos);if(k==="aim"){const[x,y]=sv(s);if(x||y)dir=unit(x,y);}}});
-function release(e){for(const k of Object.keys(sticks))if(sticks[k].id===e.pointerId)delete sticks[k];}
-addEventListener("pointerup",release);c.addEventListener("pointercancel",release);c.addEventListener("lostpointercapture",release);
-addEventListener("keydown",e=>{if(mode!=="play")return;const k=e.key.toLowerCase();if(["w","a","s","d"," ","e","f","arrowup","arrowdown","arrowleft","arrowright"].includes(k))e.preventDefault();keys.add(k);if(!e.repeat&&(k===" "||k==="f"))begin();if(!e.repeat&&k==="e")attack();});addEventListener("keyup",e=>keys.delete(e.key.toLowerCase()));addEventListener("blur",()=>{keys.clear();sticks={};});
-for(const[id,fn]of[["attack",attack],["dash",begin]])$(id).addEventListener("pointerdown",e=>{e.preventDefault();fn();c.focus({preventScroll:true});});
-function end(won){mode=won?"clear":"dead";$("overlay").style.display="flex";$("headline").textContent=won?"STAGE CLEAR":"GAME OVER";$("sub").textContent="最大 "+best+" CHAIN";$("start").textContent="再挑戦";}
+function grabTarget(){
+let [ux,uy]=face(),b=Infinity,t=null;
+for(let e of [...es.filter(e=>e.type!=="heavy"),...bs,...pads.map(a=>a.box).filter(Boolean)]){
+if(e===held||flying(e))continue;let d=dist(p,e);if(d>(e.kind==="bullet"?P.bulletGrab:P.grab)+e.r)continue;
+let s=d+(1-((e.x-p.x)*ux+(e.y-p.y)*uy)/Math.max(1,d))*38;if(s<b){b=s;t=e}}
+return t
+}
+function gripAction(){
+if(mode!=="play"||p.down||airDash()||hang||cool)return;
+let [ux,uy]=face();
+if(held){let body=held;held=null;throws.push({body,x:clamp(p.x+ux*27,20,W-20),y:clamp(p.y+uy*27,18,F-5),ux,uy,left:P.throwRange});cool=.18;say("電磁投擲！");return}
+let e=grabTarget();if(!e){say("掴める対象に近づこう");return}
+if(e.kind==="box"){let pad=pads.find(a=>a.box===e);pad.box=null;pad.timer=4}
+if(e.kind==="enemy")e.stock++;
+held=e;cool=.18;effect(p.x,p.y,30,"#65c8ff");say(e.kind==="bullet"?"敵弾を回収！":e.kind==="box"?"鉄箱を保持":"敵を保持・電磁化＋1")
+}
+function sword(){
+if(mode!=="play"||p.down||airDash()||scool)return;scool=.32;let[ux,uy]=face(),n=0;effect(p.x+ux*40,p.y+uy*40,58,"#e0ccff","",.22);
+for(let e of [...es]){if(e===held||flying(e))continue;let d=dist(p,e),dot=((e.x-p.x)*ux+(e.y-p.y)*uy)/Math.max(1,d);if(d<P.sword+e.r&&dot>-.15){damage(e,1);if(alive(e))e.stock++;n++}}
+for(let a of anchors)if(a!==hang&&dist(p,a)<P.sword+a.r){a.stock=Math.min(3,a.stock+1);n++}
+say(n?"剣撃：電磁化＋"+n:"剣攻撃")
+}
+function blast(x,y){let n=0;effect(x,y,P.blast,"#b391ff");
+for(let e of [...es])if(e!==held&&!flying(e)&&dist(e,{x,y})<=P.blast+e.r){damage(e,1);if(alive(e)){e.stock++;n++}}
+for(let e of [...bs,...anchors])if(e!==held&&!flying(e)&&dist(e,{x,y})<=P.blast+e.r){e.stock=e.kind==="bullet"?1:Math.min(3,e.stock+1);n++}
+say("電磁爆発：電磁化＋"+n)}
+function hitTime(x,y,nx,ny,e,r){let dx=nx-x,dy=ny-y,ox=x-e.x,oy=y-e.y,a=dx*dx+dy*dy,b=ox*dx+oy*dy,k=ox*ox+oy*oy-r*r;if(k<=0)return 0;if(!a)return Infinity;let d=b*b-a*k;if(d<0)return Infinity;let t=(-b-Math.sqrt(d))/a;return t>=0&&t<=1?t:Infinity}
+function segment(body,x,y,ux,uy,len){
+let d=len;if(ux>0)d=Math.min(d,(W-15-x)/ux);if(ux<0)d=Math.min(d,(15-x)/ux);if(uy>0)d=Math.min(d,(F-5-y)/uy);if(uy<0)d=Math.min(d,(18-y)/uy);d=Math.max(0,d);
+let nx=x+ux*d,ny=y+uy*d,t=Infinity;for(let e of [...es,...bs,...anchors])if(e!==body&&e!==held&&!flying(e))t=Math.min(t,hitTime(x,y,nx,ny,e,e.r+body.r));
+return t!==Infinity?{x:x+ux*d*t,y:y+uy*d*t,d:d*t,hit:true}:{x:nx,y:ny,d,hit:d<len}
+}
+function choose(first,exclude=null){let b=Infinity,t=null,a=aim();for(let e of [...es,...bs,...anchors]){if(e===exclude||e===held||e===hang||flying(e)||!e.stock||dist(p,e)>P.range)continue;let s=first?dist(e,a):dist(p,e);if(s<b){b=s;t=e}}return t}
+function bez(a,b,c,d,t){let u=1-t;return{x:u*u*u*a.x+3*u*u*t*b.x+3*u*t*t*c.x+t*t*t*d.x,y:u*u*u*a.y+3*u*u*t*b.y+3*u*t*t*c.y+t*t*t*d.y}}
+function mul(){return Math.min(P.maxSpeed,1+chain*P.gain)}
+function makeDash(e,curved){
+let a={x:p.x,y:p.y},end=pt(e.x,e.y),[ux,uy]=incoming,[tx,ty]=unit(end.x-a.x,end.y-a.y),b,d;
+if(curved){let s=(W/2-a.x)*(-uy)+(H/2-a.y)*ux>=0?1:-1,nx=-uy*s,ny=ux*s;b=pt(a.x+ux*150+nx*52,a.y+uy*150+ny*52);d=pt(end.x-tx*90+nx*115,end.y-ty*90+ny*115)}
+else{b={x:a.x+(end.x-a.x)/3,y:a.y+(end.y-a.y)/3};d={x:a.x+2*(end.x-a.x)/3,y:a.y+2*(end.y-a.y)/3}}
+let len=0,q=a;for(let i=1;i<=24;i++){let z=bez(a,b,d,end,i/24);len+=dist(q,z);q=z}
+return{target:e,a,b,c:d,t:0,duration:Math.max(curved?Math.max(.09,.30/mul()):.08,len/(P.dashSpeed*mul()))}
+}
+function begin(){if(mode!=="play"||p.down||airDash())return;if(held){say("先に投げよう");return}let e=choose(true);if(!e){say("電磁化対象が範囲内にいません");return}
+hang=null;chain=0;prev=null;trail=[];p.vx=p.vy=0;dash=makeDash(e,false);say("電磁連鎖 START！")}
+function finishChain(){dash=null;wait=0;let v=Math.min(720,340+chain*75);p.vx=incoming[0]*v;p.vy=incoming[1]*v;say(chain+" CHAIN！ 慣性飛翔")}
+function nextDash(){let e=choose(false,prev);if(e)dash=makeDash(e,true);else finishChain()}
+function impact(e){
+if(!alive(e)||!e.stock){nextDash();return}
+e.stock--;prev=e;chain++;best=Math.max(best,chain);let n=4+(chain-1)*2;dash=null;
+if(e.kind==="enemy"){damage(e,n);effect(e.x,e.y,Math.min(105,35+chain*10),"#f4d276","-"+n)}
+else if(e.kind==="bullet"){bs.splice(bs.indexOf(e),1);effect(e.x,e.y,28,"#f4d276","LINK")}
+else{effect(e.x,e.y,40,"#65c8ff","ANCHOR");if(grip){hang=e;wait=0;p.x=e.x;p.y=e.y+43;p.vx=p.vy=0;say("アンカー保持！");return}}
+if(choose(false,prev))wait=Math.max(.015,.045/mul());else finishChain()
+}
+function jump(){if(mode!=="play"||p.down||airDash())return;if(hang){hang=null;grip=false;p.vy=-P.jump*.65}else if(p.y>=G-.5)p.vy=-P.jump}
+function release(){grip=false;if(hang){hang=null;p.vy=0}}
+function spawnEnemy(){let pattern=["ground","ground","fly","gun","ground","flygun","heavy","ground","fly","gun","ground","flygun"],type=pattern[spawnID%pattern.length],y=type==="fly"?[225,155,260][spawnID%3]:type==="flygun"?[110,180,240][spawnID%3]:G;es.push(enemy(type,W-20,y));spawnID++}
 function update(dt){
-cool=Math.max(0,cool-dt);player.inv=Math.max(0,player.inv-dt);messageTime-=dt;if(wait>0){wait-=dt;if(wait<=0){wait=0;next();}}
-if(dash){const e=dash.target;if(!alive(e)||!e.stock){next();}else{
-dash.elapsed+=dt;const t=Math.min(1,dash.elapsed/dash.duration),end=pt(e.x,e.y),q=bezier(dash.a,dash.b,dash.c,end,t);
-trail.push({x:player.x,y:player.y,life:.55});if(dist(player,q)>.001)incoming=unit(q.x-player.x,q.y-player.y);
-player.x=q.x;player.y=q.y;if(t>=1)impact(e);
-}}else if(wait<=0){let x=Number(keys.has("d")||keys.has("arrowright"))-Number(keys.has("a")||keys.has("arrowleft")),y=Number(keys.has("s")||keys.has("arrowdown"))-Number(keys.has("w")||keys.has("arrowup"));if(sticks.move)[x,y]=sv(sticks.move);else if(x||y)[x,y]=unit(x,y);player.x=clamp(player.x+x*P.speed*dt,22,W-22);player.y=clamp(player.y+y*P.speed*dt,22,H-22);}
-if(held){const[ux,uy]=face();held.x=clamp(player.x+ux*30,18,W-18);held.y=clamp(player.y+uy*30,18,H-18);}
-for(const q of [...throws]){const s=segment(q.body,q.x,q.y,q.ux,q.uy,Math.min(q.left,P.throwSpeed*dt));q.x=s.x;q.y=s.y;q.left-=s.d;q.body.x=q.x;q.body.y=q.y;if(s.hit||q.left<=.001){throws.splice(throws.indexOf(q),1);blast(q.x,q.y);if(q.body.box)objects.splice(objects.indexOf(q.body),1);}}
-if(!testMode){
-for(const e of enemies){if(e===held||flying(e))continue;e.cd=Math.max(0,e.cd-dt);const d=dist(player,e),[ux,uy]=unit(player.x-e.x,player.y-e.y),ranged=e.type==="ranged",boss=e.type==="boss",heavy=e.type==="heavy",reach=ranged?420:boss?110:heavy?75:55;
-if(e.wind>0){e.wind-=dt;if(e.wind<=0){if(ranged)shots.push({x:e.x+e.ax*20,y:e.y+e.ay*20,vx:e.ax*290,vy:e.ay*290,life:3});else if(d<reach+12)hurt();e.cd=ranged?2.5:boss?2.2:1.5;}continue;}
-if(d<reach&&e.cd<=0){e.wind=boss?.85:ranged?.75:.55;e.ax=ux;e.ay=uy;continue;}const v=ranged?(d<175?-45:d>310?45:0):d>e.r+20?(boss?28:heavy?40:58):0;e.x+=ux*v*dt;e.y+=uy*v*dt;}
-for(const s of [...shots]){const nx=s.x+s.vx*dt,ny=s.y+s.vy*dt;s.life-=dt;if(hitTime(s.x,s.y,nx,ny,player,21)!==Infinity){hurt();shots.splice(shots.indexOf(s),1);continue;}s.x=nx;s.y=ny;if(s.life<=0||nx<0||nx>W||ny<0||ny>H)shots.splice(shots.indexOf(s),1);}
-for(let i=0;i<enemies.length;i++)for(let j=i+1;j<enemies.length;j++){const a=enemies[i],b=enemies[j];if(a===held||b===held||flying(a)||flying(b))continue;const d=dist(a,b),o=a.r+b.r-d;if(o>0){const[x,y]=unit(b.x-a.x,b.y-a.y);a.x-=x*o*.5;a.y-=y*o*.5;b.x+=x*o*.5;b.y+=y*o*.5;}}
-for(const e of enemies)if(e!==held&&!flying(e)){e.x=clamp(e.x,e.r,W-e.r);e.y=clamp(e.y,e.r,H-e.r);}
+elapsed+=dt;cool=Math.max(0,cool-dt);scool=Math.max(0,scool-dt);p.inv=Math.max(0,p.inv-dt);msgTime-=dt;baseAlert=Math.max(0,baseAlert-dt);
+if(p.down>0){p.down=Math.max(0,p.down-dt);if(!p.down){p.hp=5;p.inv=1.5;say("戦闘復帰！")}}
+if(elapsed<LIMIT){spawn-=dt;if(spawn<=0){spawnEnemy();spawn=Math.max(.85,1.8-elapsed*.013)}}
+for(let a of pads)if(!a.box){a.timer=Math.max(0,a.timer-dt);if(!a.timer)a.box={kind:"box",x:a.x,y:a.y,r:17}}
+if(wait>0){wait-=dt;if(wait<=0){wait=0;nextDash()}}
+if(dash){let d=dash,e=d.target;if(!alive(e)||!e.stock)nextDash();else{d.t+=dt;let t=Math.min(1,d.t/d.duration),q=bez(d.a,d.b,d.c,pt(e.x,e.y),t);trail.push({x:p.x,y:p.y,life:.55});if(dist(p,q)>.001)incoming=unit(q.x-p.x,q.y-p.y);p.x=q.x;p.y=q.y;if(t>=1)impact(e)}}
+else if(hang){p.x=hang.x;p.y=hang.y+43}
+else if(wait<=0){
+let x=p.down?0:Number(keys.has("d")||keys.has("arrowright"))-Number(keys.has("a")||keys.has("arrowleft")),ground=p.y>=G-.5&&p.vy>=0;
+if(ground)p.vx=x*P.move;else p.vx+=(x*P.move-p.vx)*Math.min(1,dt*2.8);
+p.vy+=P.gravity*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;if(p.x<LEFT||p.x>W-18){p.x=clamp(p.x,LEFT,W-18);p.vx=0}if(p.y<18){p.y=18;p.vy=Math.max(0,p.vy)}if(p.y>=G){p.y=G;p.vy=0}
 }
-for(const a of fx)a.life-=dt;fx=fx.filter(a=>a.life>0);for(const t of trail)t.life-=dt;trail=trail.filter(t=>t.life>0).slice(-80);if(player.hp<=0)end(false);else if(!enemies.length)end(true);}
-function drawStick(s){if(!s)return;const[x,y]=sv(s);ctx.globalAlpha=.5;ring(s.ox,s.oy,60,"#afc8df");circle(s.ox+x*60,s.oy+y*60,20,"#afc8df");ctx.globalAlpha=1;}
+if(held){let[ux,uy]=face();held.x=clamp(p.x+ux*31,18,W-18);held.y=clamp(p.y+uy*31,18,F-5)}
+for(let q of [...throws]){let s=segment(q.body,q.x,q.y,q.ux,q.uy,Math.min(q.left,P.throwSpeed*dt));q.x=s.x;q.y=s.y;q.left-=s.d;q.body.x=q.x;q.body.y=q.y;if(s.hit||q.left<=.001){throws.splice(throws.indexOf(q),1);if(q.body.kind==="bullet"){let i=bs.indexOf(q.body);if(i>=0)bs.splice(i,1)}blast(s.x,s.y)}}
+for(let e of [...es]){
+if(e===held||flying(e))continue;e.cd-=dt;e.hitcd=Math.max(0,e.hitcd-dt);if(e.x>115)e.x=Math.max(115,e.x-e.v*dt);let ty=e.air?(e.x<200?Math.max(e.height,270):e.height):G-(e.r-17);e.y+=(ty-e.y)*Math.min(1,dt*3.8);
+if(e.shoot&&e.cd<=0&&dist(e,p)<700){let[ux,uy]=unit(p.x-e.x,p.y-e.y);bs.push({kind:"bullet",x:e.x+ux*22,y:e.y+uy*22,r:7,vx:ux*180,vy:uy*180,stock:0,life:6});e.cd=e.air?2.6:2.9}
+if(e.x<=116&&e.hitcd<=0){base=Math.max(0,base-1);e.hitcd=1.2;baseAlert=1.8;effect(74,320,35,"#ff7777","拠点 -1")}
+if(dist(e,p)<e.r+15)hurt()
+}
+for(let b of [...bs]){if(b===held||flying(b))continue;b.life-=dt;let nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;if(!airDash()&&!p.down&&hitTime(b.x,b.y,nx,ny,p,b.r+15)!==Infinity){hurt();bs.splice(bs.indexOf(b),1);continue}b.x=nx;b.y=ny;if(b.life<=0||b.x<8||b.x>W+8||b.y<0||b.y>F)bs.splice(bs.indexOf(b),1)}
+for(let f of fx)f.life-=dt;fx=fx.filter(f=>f.life>0);for(let a of trail)a.life-=dt;trail=trail.filter(a=>a.life>0).slice(-80);
+let target=clamp(p.x-VW*.5,0,W-VW);cam+=(target-cam)*Math.min(1,dt*(airDash()?24:12));if(p.x-cam<100||p.x-cam>VW-100)cam=target;
+if(base<=0)end(false);else if(elapsed>=LIMIT&&!es.length)end(true)
+}
+function circle(x,y,r,col){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fillStyle=col;ctx.fill()}
+function ring(x,y,r,col,w=2){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke()}
+function line(x,y,nx,ny,col,w=2){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(nx,ny);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.stroke()}
+function text(s,x,y,col="#fff",size=16){ctx.font="bold "+size+"px system-ui";ctx.textAlign="center";ctx.fillStyle=col;ctx.fillText(s,x,y)}
+function box(o){ctx.fillStyle="#7b8c9e";ctx.fillRect(o.x-o.r,o.y-o.r,o.r*2,o.r*2);ctx.strokeStyle="#c7d2de";ctx.lineWidth=2;ctx.strokeRect(o.x-o.r,o.y-o.r,o.r*2,o.r*2);line(o.x-o.r,o.y-o.r,o.x+o.r,o.y+o.r,"#c7d2de");line(o.x+o.r,o.y-o.r,o.x-o.r,o.y+o.r,"#c7d2de")}
+function stock(e){if(!e.stock)return;ring(e.x,e.y,e.r+6,"#cbb4ff",2.5);if(e.kind!=="bullet"){circle(e.x+e.r,e.y-e.r,12,"#593b8c");text("×"+e.stock,e.x+e.r,e.y-e.r+4,"#fff",12)}}
+function mini(){
+map.fillStyle="#17222e";map.fillRect(0,0,960,45);
+let scale=940/W,x=n=>10+n*scale;
+map.fillStyle="#b391ff22";map.fillRect(x(cam),2,VW*scale,41);map.strokeStyle="#cbb4ff";map.lineWidth=1;map.strokeRect(x(cam),2,VW*scale,41);
+map.fillStyle=baseAlert?"#ff7777":"#77c69e";map.fillRect(x(20),9,30,28);
+for(let a of anchors){map.fillStyle="#a7b7c7";map.fillRect(x(a.x)-3,8,6,6)}
+for(let e of es){map.fillStyle=e.stock?"#cbb4ff":"#d97575";map.fillRect(x(e.x)-3,e.air?16:29,6,6)}
+map.fillStyle="#65c8ff";map.beginPath();map.arc(x(p.x),p.y/G*26+8,6,0,Math.PI*2);map.fill()
+}
 function draw(){
-ctx.fillStyle="#111923";ctx.fillRect(0,0,W,H);ctx.strokeStyle="#20303e";ctx.lineWidth=1;ctx.beginPath();for(let x=0;x<W;x+=40){ctx.moveTo(x,0);ctx.lineTo(x,H);}for(let y=0;y<H;y+=40){ctx.moveTo(0,y);ctx.lineTo(W,y);}ctx.stroke();ctx.strokeStyle="#46566a";ctx.lineWidth=12;ctx.strokeRect(6,6,W-12,H-12);
-for(const a of fx){const t=a.life/a.total,col=a.type==="blast"?"#b391ff":a.type==="dash"?"#f4d276":"#ffe6a3";ctx.globalAlpha=t*.18;circle(a.x,a.y,a.r,col);ctx.globalAlpha=t;ring(a.x,a.y,a.r*(1.1-t*.3),col,a.type==="dash"?5:3);if(a.label)text(a.label,a.x,a.y-35-(1-t)*30,col,22);ctx.globalAlpha=1;}
-for(let i=1;i<trail.length;i++){const a=trail[i-1],b=trail[i];ctx.globalAlpha=Math.max(0,b.life/.55)*.55;line(a.x,a.y,b.x,b.y,"#b391ff",18);ctx.globalAlpha=Math.max(0,b.life/.55)*.9;line(a.x,a.y,b.x,b.y,"#f1e7ff",4);}if(trail.length&&(dash||wait>0)){const a=trail[trail.length-1];line(a.x,a.y,player.x,player.y,"#e0ccff",7);}ctx.globalAlpha=1;
-const target=dash?.target??(wait>0?choose(false,previous):!held?choose(true):null),grab=!held&&!dash?grabTarget():null;let preview=null;
-if(held){const[ux,uy]=face(),x=clamp(player.x+ux*27,24,W-24),y=clamp(player.y+uy*27,24,H-24);preview=segment(held,x,y,ux,uy,P.throwRange);ctx.globalAlpha=.13;circle(preview.x,preview.y,P.blastRadius,"#b391ff");ctx.globalAlpha=1;ctx.save();ctx.setLineDash([7,6]);ring(preview.x,preview.y,P.blastRadius,"#b391ff");line(x,y,preview.x,preview.y,"#e0ccff");ctx.restore();}
-for(const o of objects){ctx.fillStyle=o.stock?"#a38be2":"#7b8c9e";ctx.fillRect(o.x-o.r,o.y-o.r,o.r*2,o.r*2);ctx.strokeStyle="#c7d2de";ctx.strokeRect(o.x-o.r,o.y-o.r,o.r*2,o.r*2);line(o.x-o.r,o.y-o.r,o.x+o.r,o.y+o.r,"#c7d2de");line(o.x+o.r,o.y-o.r,o.x-o.r,o.y+o.r,"#c7d2de");if(o===grab)ring(o.x,o.y,o.r+7,"#75d6d0");}
-for(const e of enemies){const boss=e.type==="boss",ranged=e.type==="ranged",heavy=e.type==="heavy",col={boss:"#c77091",ranged:"#f3b46c",heavy:"#b98d79",melee:"#d97575"}[e.type];
-if(e.wind>0&&e!==held&&!flying(e)){ctx.globalAlpha=.3;if(ranged)line(e.x,e.y,e.x+e.ax*420,e.y+e.ay*420,"#ff6f64",12);else circle(e.x,e.y,boss?122:heavy?87:67,"#ff695e");ctx.globalAlpha=1;}
-if(ranged){ctx.beginPath();ctx.moveTo(e.x,e.y-21);ctx.lineTo(e.x+21,e.y);ctx.lineTo(e.x,e.y+21);ctx.lineTo(e.x-21,e.y);ctx.closePath();ctx.fillStyle=col;ctx.fill();}else if(heavy){ctx.fillStyle=col;ctx.fillRect(e.x-e.r,e.y-e.r,e.r*2,e.r*2);}else circle(e.x,e.y,e.r,col);
-if(boss)text("BOSS",e.x,e.y+5,"#fff",14);if(e.stock){ring(e.x,e.y,e.r+6,"#cbb4ff",3);circle(e.x+e.r,e.y-e.r,12,"#53348e");text("×"+e.stock,e.x+e.r,e.y-e.r+4,"#fff",12);}
-if(e===target){ring(e.x,e.y,e.r+14,"#ffe6a3",3);if(!dash){ctx.save();ctx.setLineDash([5,8]);ctx.globalAlpha=.55;line(player.x,player.y,e.x,e.y,"#f4d276",2);ctx.restore();}}if(e===grab)ring(e.x,e.y,e.r+10,"#75d6d0");if(preview&&e!==held&&dist(e,preview)<=P.blastRadius+e.r)ring(e.x,e.y,e.r+12,"#b391ff",3);
-const bw=e.r*2.3;ctx.fillStyle="#344150";ctx.fillRect(e.x-bw/2,e.y-e.r-16,bw,5);ctx.fillStyle=col;ctx.fillRect(e.x-bw/2,e.y-e.r-16,bw*e.hp/e.maxHp,5);if(boss)text(e.hp+"/"+e.maxHp,e.x,e.y+e.r+17,"#f4d9e4",12);}
-for(const s of shots){circle(s.x,s.y,7,"#ff9568");circle(s.x,s.y,3,"#fff0bf");}if(held)ring(held.x,held.y,held.r+9,"#ffe6a3",3);circle(player.x,player.y,15,player.inv>0&&Math.floor(player.inv*15)%2?"#ff9d83":"#65c8ff");if(dash||wait>0){ring(player.x,player.y,21,"#e0ccff",3);text(chain+" CHAIN",player.x,player.y-32,"#f4d276",18);}
-const[ux,uy]=face();line(player.x,player.y,player.x+ux*27,player.y+uy*27,"#65c8ff",3);drawStick(sticks.move);drawStick(sticks.aim);$("hp").textContent=player.hp+"/"+P.hp;$("stock").textContent=enemies.reduce((s,e)=>s+e.stock,0);$("chain").textContent=chain;$("record").textContent=best;$("attack").textContent=held?"電磁投擲":"殴る・掴む";$("dash").textContent=dash||wait>0?"連鎖中…":"電磁連鎖";$("dash").style.opacity=target?"1":".6";if(messageTime<0&&mode==="play")$("message").textContent=held?"紫の円：爆発予測範囲":testMode?"連鎖検証中：敵は静止しています":"残り "+enemies.length+"体";
+ctx.globalAlpha=1;ctx.fillStyle="#111923";ctx.fillRect(0,0,VW,H);ctx.save();ctx.translate(-cam,0);
+for(let x=Math.floor(cam/40)*40;x<cam+VW;x+=40)line(x,0,x,F,"#20303e",1);for(let y=0;y<F;y+=40)line(cam,y,cam+VW,y,"#20303e",1);
+ctx.fillStyle="#263440";ctx.fillRect(0,F,W,H-F);line(0,F,W,F,"#65778b",3);
+for(let x of [320,850,1380])text(x===320?"拠点周辺":x===850?"中間戦線":"前線",x,565,"#7f95aa",16);
+ctx.fillStyle=baseAlert?"#a55a67":"#617a91";ctx.fillRect(13,210,73,310);for(let x of [9,37,65])ctx.fillRect(x,187,23,32);ctx.fillStyle="#263440";ctx.fillRect(30,455,38,65);ctx.fillStyle="#9edfff";ctx.fillRect(39,245,20,46);ctx.fillStyle="#344150";ctx.fillRect(9,166,80,9);ctx.fillStyle="#77c69e";ctx.fillRect(9,166,80*base/12,9);text("拠点",50,150,"#c6d6e7",17);
+for(let f of fx){let t=f.life/f.max;ctx.globalAlpha=t*.15;circle(f.x,f.y,f.r,f.col);ctx.globalAlpha=t;ring(f.x,f.y,f.r*(1.1-t*.3),f.col,3);if(f.label)text(f.label,f.x,f.y-32-(1-t)*25,f.col,21)}ctx.globalAlpha=1;
+for(let i=1;i<trail.length;i++){let a=trail[i-1],b=trail[i];ctx.globalAlpha=b.life/.55*.55;line(a.x,a.y,b.x,b.y,"#b391ff",18);ctx.globalAlpha=b.life/.55*.9;line(a.x,a.y,b.x,b.y,"#f1e7ff",4)}ctx.globalAlpha=1;
+if(dash&&trail.length){let a=trail[trail.length-1];line(a.x,a.y,p.x,p.y,"#e0ccff",7)}
+let target=dash?.target??(wait>0?choose(false,prev):!held&&!p.down?choose(true):null),grab=!held&&!p.down&&!airDash()&&!hang?grabTarget():null,preview=null;
+if(held){let[ux,uy]=face();preview=segment(held,clamp(p.x+ux*27,20,W-20),clamp(p.y+uy*27,18,F-5),ux,uy,P.throwRange);ctx.globalAlpha=.12;circle(preview.x,preview.y,P.blast,"#b391ff");ctx.globalAlpha=1;ctx.save();ctx.setLineDash([7,6]);ring(preview.x,preview.y,P.blast,"#cbb4ff");line(p.x,p.y,preview.x,preview.y,"#f4d276",2);ctx.restore()}
+for(let a of anchors){line(a.x,0,a.x,a.y-13,"#46566a",3);ctx.fillStyle="#7b8c9e";ctx.fillRect(a.x-21,a.y-13,42,26);ctx.strokeStyle="#c7d2de";ctx.lineWidth=2;ctx.strokeRect(a.x-21,a.y-13,42,26);circle(a.x,a.y,6,"#243447");stock(a);if(a===target)ring(a.x,a.y,34,"#f4d276",3);text("ANCHOR",a.x,a.y-32,"#a9b8c7",11)}
+for(let a of pads){ring(a.x,a.y,24,"#305c72",2);if(a.box){box(a.box);if(a.box===grab)ring(a.x,a.y,26,"#65c8ff",3)}else{ctx.beginPath();ctx.arc(a.x,a.y,24,-Math.PI/2,-Math.PI/2+Math.PI*2*(1-a.timer/4));ctx.strokeStyle="#65c8ff";ctx.lineWidth=3;ctx.stroke();text(a.timer.toFixed(1),a.x,a.y+5,"#a7c6da",14)}}
+for(let q of throws)if(q.body.kind==="box")box(q.body);if(held?.kind==="box")box(held);
+for(let e of es){let col=e.type==="heavy"?"#b98d79":e.shoot?"#f3b46c":"#d97575";
+if(e.air){ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(e.x-5,e.y);ctx.lineTo(e.x-29,e.y-17);ctx.lineTo(e.x-18,e.y+12);ctx.lineTo(e.x+18,e.y+12);ctx.lineTo(e.x+29,e.y-17);ctx.lineTo(e.x+5,e.y);ctx.fill();circle(e.x,e.y,e.r,col)}
+else{circle(e.x,e.y-18,e.r*.65,col);ctx.fillStyle=col;ctx.fillRect(e.x-e.r*.65,e.y-7,e.r*1.3,19);line(e.x-7,e.y+7,e.x-7,e.y+16,col,5);line(e.x+7,e.y+7,e.x+7,e.y+16,col,5);if(e.type==="heavy"){ctx.fillStyle="#7b8c9e";ctx.fillRect(e.x-28,e.y-15,12,30)}}
+if(e.shoot)line(e.x-5,e.y,e.x-27,e.y,"#f3b46c",7);
+stock(e);if(e===target)ring(e.x,e.y,e.r+14,"#f4d276",3);if(e===grab)ring(e.x,e.y,e.r+10,"#65c8ff",3);if(preview&&dist(e,preview)<P.blast+e.r)ring(e.x,e.y,e.r+13,"#b391ff",2);
+ctx.fillStyle="#344150";ctx.fillRect(e.x-20,e.y-36,40,5);ctx.fillStyle=col;ctx.fillRect(e.x-20,e.y-36,40*e.hp/e.max,5)}
+for(let b of bs){circle(b.x,b.y,b.r,"#ff9966");circle(b.x,b.y,3,"#fff0bf");stock(b);if(b===target)ring(b.x,b.y,18,"#f4d276",2.5);if(b===grab)ring(b.x,b.y,16,"#65c8ff",3)}
+if(target&&!airDash()&&!held){ctx.save();ctx.setLineDash([5,8]);ctx.globalAlpha=.5;line(p.x,p.y,target.x,target.y,"#f4d276",2);ctx.restore();ctx.globalAlpha=1}
+if(held)ring(held.x,held.y,held.r+9,"#f4d276",3);
+if(hang)line(hang.x,hang.y+12,p.x,p.y-10,"#65c8ff",4);
+if(p.down){circle(p.x-19,p.y+4,10,"#83a1b4");line(p.x-6,p.y+4,p.x+23,p.y+4,"#83a1b4",12);text("気絶 "+p.down.toFixed(1)+"s",p.x,p.y-35,"#f4d276",18);ctx.fillStyle="#344150";ctx.fillRect(p.x-40,p.y-24,80,5);ctx.fillStyle="#f4d276";ctx.fillRect(p.x-40,p.y-24,80*(1-p.down/P.downTime),5)}
+else{let col=p.inv&&Math.floor(p.inv*14)%2?"#ffb08e":"#65c8ff";circle(p.x,p.y-18,10,col);line(p.x,p.y-8,p.x,p.y+7,col,12);line(p.x-4,p.y+6,p.x-9,p.y+16,col,5);line(p.x+4,p.y+6,p.x+9,p.y+16,col,5);let[ux,uy]=face();line(p.x+ux*12,p.y-3+uy*12,p.x+ux*46,p.y-3+uy*46,"#e0ccff",5)}
+if(airDash()){ring(p.x,p.y,25,"#e0ccff",3);text(chain+" CHAIN",p.x,p.y-45,"#f4d276",19)}
+if(hang)text("HANG",p.x,p.y+38,"#65c8ff",16);
+ctx.restore();
+if(baseAlert){ctx.fillStyle="#8a3439dd";ctx.fillRect(10,10,260,35);text("◀ 拠点が攻撃されています！",140,33,"#fff",16)}
+if(p.down){ctx.fillStyle="#0c1118bb";ctx.fillRect(310,15,340,40);text("戦闘復帰まで "+p.down.toFixed(1)+" 秒",480,42,"#f4d276",19)}
+$("hp").textContent=p.down?"気絶":p.hp+"/5";$("base").textContent=base+"/12";$("base").style.color=baseAlert?"#ff7777":"#e8edf4";$("chain").textContent=chain;$("kills").textContent=kills;$("best").textContent="最大 "+best+" CHAIN";$("downs").textContent="気絶 "+downs+"回";
+$("grab").textContent=held?"投げる":hang?"保持中":"掴む";$("dash").textContent=airDash()?"連鎖中":"連鎖";$("phase").textContent=p.down?"行動不能":hang?"アンカー保持":airDash()?"電磁連鎖中":p.x>1130?"前線":p.x>540?"中間戦線":"拠点周辺";
+$("timer").textContent=elapsed<LIMIT?"残り "+Math.ceil(LIMIT-elapsed)+" 秒":"残敵 "+es.length+"体";
+if(msgTime<0&&mode==="play")$("msg").textContent=p.down?"敵は気絶中も進行します":held?"紫の円：爆発予測範囲":hang?"右クリックを離して解除／Shiftで再突撃":"地上で仕込み、電磁連鎖で一掃しよう";
+mini()
 }
-function frame(now){const dt=clamp((now-last)/1000,0,.033);last=now;if(mode==="play"){update(dt);draw();}requestAnimationFrame(frame);}
+function point(e){let r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*VW/r.width,y:(e.clientY-r.top)*H/r.height}}
+cv.addEventListener("contextmenu",e=>e.preventDefault());cv.addEventListener("pointermove",e=>{if(e.pointerType==="mouse"||e.buttons)aimScreen=point(e)});
+cv.addEventListener("pointerdown",e=>{if(mode!=="play")return;aimScreen=point(e);cv.focus({preventScroll:true});if(e.pointerType==="mouse"){if(e.button===0)sword();if(e.button===2){e.preventDefault();grip=true;gripAction();try{cv.setPointerCapture(e.pointerId)}catch(_){}}}});
+root.addEventListener("pointerup",e=>{if(e.button===2)release()});cv.addEventListener("pointercancel",release);cv.addEventListener("lostpointercapture",release);
+root.addEventListener("keydown",e=>{if(mode!=="play")return;let k=e.key.toLowerCase();if(["a","d","arrowleft","arrowright"," ","shift","e","f","r"].includes(k))e.preventDefault();keys.add(k);if(e.repeat)return;if(k===" ")jump();if(k==="shift"||k==="e")begin();if(k==="f")sword();if(k==="r"){grip=true;gripAction()}});
+root.addEventListener("keyup",e=>{let k=e.key.toLowerCase();keys.delete(k);if(k==="r")release()});root.addEventListener("focusout",e=>{if(!root.contains(e.relatedTarget)){keys.clear();release()}});
+for(let[id,k]of [["left","a"],["right","d"]]){let b=$(id);b.addEventListener("pointerdown",e=>{e.preventDefault();keys.add(k);b.setPointerCapture(e.pointerId)});for(let v of ["pointerup","pointercancel","lostpointercapture"])b.addEventListener(v,()=>keys.delete(k))}
+for(let[id,fn]of [["jump",jump],["sword",sword],["dash",begin]])$(id).addEventListener("pointerdown",e=>{e.preventDefault();fn();cv.focus({preventScroll:true})});
+$("grab").addEventListener("pointerdown",e=>{e.preventDefault();grip=true;$("grab").setPointerCapture(e.pointerId);gripAction()});for(let v of ["pointerup","pointercancel","lostpointercapture"])$("grab").addEventListener(v,release);
+$("start").onclick=start;$("retry").onclick=()=>{reset();start()};$("pause").onclick=()=>{if(mode==="play"){mode="pause";keys.clear();release();overlay("PAUSE","一時停止中","再開")}};
+function frame(now){if(!root.isConnected)return;let dt=clamp((now-last)/1000,0,.033);last=now;if(mode==="play"){update(dt);draw()}requestAnimationFrame(frame)}
 reset();requestAnimationFrame(frame);
 })();
