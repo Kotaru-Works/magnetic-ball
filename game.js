@@ -22,7 +22,7 @@ try {
   const player={x:f.width/2,y:f.height/2};
   const aim={x:player.x+p.player.radius,y:player.y};
   const keys=new Set(), bullets=[], enemies=[];
-  let shooting=false, mouseId=null, touchMode=matchMedia("(pointer: coarse)").matches, moveStick=null, aimStick=null, aimDirection=[1,0],spawnTimer=0,fireTimer=0,kills=0,last=performance.now();
+  let shooting=false, mouseId=null, touchMode=matchMedia("(pointer: coarse)").matches, moveStick=null, aimStick=null, aimDirection=[1,0],spawnTimer=0,fireTimer=0,last=performance.now();
   const moveKeys=['w','a','s','d'];
   addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(moveKeys.includes(k)){e.preventDefault();keys.add(k);}});
   addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
@@ -69,7 +69,7 @@ try {
     const perimeter=2*(f.width+f.height),s=Math.random()*perimeter,m=p.enemy.spawnMargin;
     let x,y;
     if(s<f.width){x=s;y=-m;}else if(s<f.width+f.height){x=f.width+m;y=s-f.width;}else if(s<2*f.width+f.height){x=2*f.width+f.height-s;y=f.height+m;}else{x=-m;y=perimeter-s;}
-    enemies.push({x,y,hp:p.enemy.hp});
+    enemies.push({x,y,magnetHits:0,magnetized:false});
   }
   function update(dt){
     const keyboard=unit(Number(keys.has('d'))-Number(keys.has('a')),Number(keys.has('s'))-Number(keys.has('w')));
@@ -89,7 +89,14 @@ try {
       const b=bullets[i],nx=b.x+b.vx*dt,ny=b.y+b.vy*dt;
       let best=Infinity,target=null;
       for(const e of enemies){const t=hitTime(b.x,b.y,nx,ny,e,p.enemy.radius+p.bullet.radius);if(t<best){best=t;target=e;}}
-      if(target){target.hp-=p.bullet.damage;bullets.splice(i,1);if(target.hp<=0){enemies.splice(enemies.indexOf(target),1);kills++;}continue;}
+      if(target){
+        // Already magnetized enemies still block shots (provisional).
+        if(!target.magnetized){
+          target.magnetHits=Math.min(p.enemy.magnetizeHits,target.magnetHits+1);
+          target.magnetized=target.magnetHits>=p.enemy.magnetizeHits;
+        }
+        bullets.splice(i,1);continue;
+      }
       b.x=nx;b.y=ny;
       if(nx<-p.bullet.radius||nx>f.width+p.bullet.radius||ny<-p.bullet.radius||ny>f.height+p.bullet.radius)bullets.splice(i,1);
     }
@@ -107,7 +114,17 @@ try {
     ctx.strokeStyle=v.grid;ctx.lineWidth=v.lineWidth;ctx.beginPath();
     for(let x=v.gridSpacing;x<f.width;x+=v.gridSpacing){ctx.moveTo(x,0);ctx.lineTo(x,f.height);}
     for(let y=v.gridSpacing;y<f.height;y+=v.gridSpacing){ctx.moveTo(0,y);ctx.lineTo(f.width,y);}ctx.stroke();
-    for(const e of enemies){circle(e.x,e.y,p.enemy.radius,e.hp<p.enemy.hp?v.enemyHit:v.enemy);const w=p.enemy.hp*(v.hpPipWidth+v.hpPipGap)-v.hpPipGap;for(let i=0;i<p.enemy.hp;i++){ctx.fillStyle=i<e.hp?v.enemy:v.hpEmpty;ctx.fillRect(e.x-w/2+i*(v.hpPipWidth+v.hpPipGap),e.y-p.enemy.radius-v.hpPipOffset,v.hpPipWidth,v.hpPipHeight);}}
+    for(const e of enemies){
+      circle(e.x,e.y,p.enemy.radius,e.magnetized?v.enemyMagnetized:e.magnetHits>0?v.enemyHit:v.enemy);
+      if(e.magnetized){
+        ctx.strokeStyle=v.magnetRing;ctx.lineWidth=v.lineWidth;ctx.beginPath();ctx.arc(e.x,e.y,p.enemy.radius+v.magnetRingGap,0,Math.PI*2);ctx.stroke();
+      }
+      const w=p.enemy.magnetizeHits*(v.magnetPipWidth+v.magnetPipGap)-v.magnetPipGap;
+      for(let i=0;i<p.enemy.magnetizeHits;i++){
+        ctx.fillStyle=i<e.magnetHits?v.enemyMagnetized:v.magnetEmpty;
+        ctx.fillRect(e.x-w/2+i*(v.magnetPipWidth+v.magnetPipGap),e.y-p.enemy.radius-v.magnetPipOffset,v.magnetPipWidth,v.magnetPipHeight);
+      }
+    }
     for(const b of bullets)circle(b.x,b.y,p.bullet.radius,v.bullet);
     circle(player.x,player.y,p.player.radius,v.player);
     const [ux,uy]=currentAim();ctx.strokeStyle=v.player;ctx.beginPath();ctx.moveTo(player.x,player.y);ctx.lineTo(player.x+ux*v.aimLength,player.y+uy*v.aimLength);ctx.stroke();
@@ -115,7 +132,7 @@ try {
   }
   function frame(now){const dt=clamp((now-last)/1000,0,f.maxDeltaSeconds);last=now;update(dt);draw();requestAnimationFrame(frame);}
   // Read-only snapshot and pure collision function for automated verification.
-  window.stage1Debug={snapshot:()=>({player:{...player},enemies:enemies.map(e=>({...e})),bullets:bullets.map(b=>({...b})),kills}),hitTime};
+  window.stage2Debug={snapshot:()=>({player:{...player},enemies:enemies.map(e=>({...e})),bullets:bullets.map(b=>({...b})),magnetizedCount:enemies.filter(e=>e.magnetized).length}),hitTime};
   status.textContent='動作中';requestAnimationFrame(frame);
 } catch(e){status.textContent=`起動できません：${e.message}（HTTPサーバーから開いてください）`;console.error(e);}
 
