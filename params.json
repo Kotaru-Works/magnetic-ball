@@ -6,7 +6,10 @@
   },
   "player": {
     "speed": 260,
-    "radius": 15
+    "radius": 15,
+    "hp": 3,
+    "ballDamage": 1,
+    "invincibleSeconds": 0.75
   },
   "bullet": {
     "speed": 620,
@@ -20,7 +23,8 @@
     "spawnIntervalSeconds": 0.85,
     "maxCount": 100,
     "spawnMargin": 24,
-    "magnetizeHits": 3
+    "magnetizeHits": 3,
+    "durability": 1
   },
   "visual": {
     "gridSpacing": 40,
@@ -42,7 +46,11 @@
     "magnetRingGap": 4,
     "ballIdle": "#9caab9",
     "ballActive": "#f4d276",
-    "ballOutline": "#e8edf4"
+    "ballOutline": "#e8edf4",
+    "playerHit": "#ff9d83",
+    "trailThreshold": 1.25,
+    "trailSeconds": 0.2,
+    "trailMax": 18
   },
   "touch": {
     "stickRadius": 65,
@@ -56,6 +64,18 @@
   "ball": {
     "speed": 400,
     "radius": 20,
-    "initialOffsetY": 90
+    "initialOffsetY": 90,
+    "speedGain": 0.08,
+    "maxMultiplier": 3,
+    "initialPower": 1,
+    "powerGain": 0.5
+  },
+  "chain": {
+    "launchSpeed": 340,
+    "flightSeconds": 0.42,
+    "launchBoost": 0.12,
+    "maxLaunchBoost": 1.5,
+    "secondaryFactor": 1,
+    "maxFlying": 150
   }
 }

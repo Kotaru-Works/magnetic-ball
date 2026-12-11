@@ -19,9 +19,10 @@ try {
   if(!response.ok) throw new Error('params.json: '+response.status);
   const p=await response.json(), f=p.field, v=p.visual;
   canvas.width=f.width;canvas.height=f.height;
-  const player={x:f.width/2,y:f.height/2};
+  const player={x:f.width/2,y:f.height/2,hp:p.player.hp,invincible:0};
   const aim={x:player.x+p.player.radius,y:player.y};
-  const ball={x:f.width/2,y:f.height/2+p.ball.initialOffsetY,active:false};
+  const ball={x:f.width/2,y:f.height/2+p.ball.initialOffsetY,active:false,multiplier:1,power:p.ball.initialPower,combo:0};
+  const flying=[],trail=[];
   let ballTarget=null;
   const activateButton=document.querySelector('#activate');
   const keys=new Set(), bullets=[], enemies=[];
@@ -31,19 +32,53 @@ try {
     for(const e of enemies){if(!e.magnetized)continue;const d=(e.x-ball.x)**2+(e.y-ball.y)**2;if(d<best){best=d;target=e;}}
     return target;
   }
-  function activateBall(){if(ball.active)return;ballTarget=nearestMagnet();ball.active=!!ballTarget;}
+  function activateBall(){
+    if(ball.active)return;ballTarget=nearestMagnet();if(!ballTarget)return;
+    ball.active=true;ball.multiplier=1;ball.power=p.ball.initialPower;ball.combo=0;trail.length=0;
+  }
+  function launchEnemy(e,ux,uy,damage,direct){
+    if(!enemies.includes(e))return;
+    e.hp=(e.hp??p.enemy.durability)-damage;if(e.hp>0)return;
+    enemies.splice(enemies.indexOf(e),1);
+    if(direct){ball.combo++;ball.multiplier=Math.min(p.ball.maxMultiplier,ball.multiplier*(1+p.ball.speedGain));ball.power+=p.ball.powerGain;}
+    const side=(e.x-ball.x)*(-uy)+(e.y-ball.y)*ux>=0?1:-1;
+    const speed=p.chain.launchSpeed*(1+Math.min(p.chain.maxLaunchBoost,damage*p.chain.launchBoost));
+    if(flying.length<p.chain.maxFlying)flying.push({x:e.x,y:e.y,vx:-uy*side*speed,vy:ux*side*speed,life:p.chain.flightSeconds,damage:damage*p.chain.secondaryFactor,magnetized:e.magnetized,hit:new Set()});
+  }
+  function sweepBall(nx,ny,ux,uy){
+    const hits=enemies.filter(e=>e!==ballTarget).map(e=>({e,t:hitTime(ball.x,ball.y,nx,ny,e,p.ball.radius+p.enemy.radius)})).filter(h=>h.t!==Infinity).sort((a,b)=>a.t-b.t);
+    for(const h of hits)launchEnemy(h.e,ux,uy,ball.power,true);
+    if(player.invincible<=0&&hitTime(ball.x,ball.y,nx,ny,player,p.ball.radius+p.player.radius)!==Infinity){
+      player.hp=Math.max(0,player.hp-p.player.ballDamage);player.invincible=p.player.invincibleSeconds;
+    }
+  }
   function updateBall(dt){
     if(!ball.active)return;
-    let budget=p.ball.speed*dt;
+    let remaining=dt;
     while(ball.active){
       if(!ballTarget||!enemies.includes(ballTarget))ballTarget=nearestMagnet();
       if(!ballTarget){ball.active=false;break;}
-      const dx=ballTarget.x-ball.x,dy=ballTarget.y-ball.y,d=Math.hypot(dx,dy);
-      if(d>budget){ball.x+=dx/d*budget;ball.y+=dy/d*budget;break;}
-      ball.x=ballTarget.x;ball.y=ballTarget.y;budget-=d;
-      enemies.splice(enemies.indexOf(ballTarget),1);
+      const dx=ballTarget.x-ball.x,dy=ballTarget.y-ball.y,d=Math.hypot(dx,dy),speed=p.ball.speed*ball.multiplier;
+      const ux=d?dx/d:1,uy=d?dy/d:0,dist=Math.min(d,speed*remaining),nx=ball.x+ux*dist,ny=ball.y+uy*dist;
+      sweepBall(nx,ny,ux,uy);
+      ball.x=nx;ball.y=ny;remaining=Math.max(0,remaining-dist/speed);
+      if(dist<d)break;
+      launchEnemy(ballTarget,ux,uy,ball.power,true);
       ballTarget=nearestMagnet();if(!ballTarget){ball.active=false;break;}
+      if(remaining<=0)break;
     }
+  }
+  function updateFlying(dt){
+    for(const a of [...flying]){
+      const nx=a.x+a.vx*dt,ny=a.y+a.vy*dt,[ux,uy]=unit(a.vx,a.vy);
+      for(const e of [...enemies]){
+        if(a.hit.has(e)||hitTime(a.x,a.y,nx,ny,e,p.enemy.radius*2)===Infinity)continue;
+        a.hit.add(e);launchEnemy(e,ux,uy,a.damage,false);
+      }
+      a.x=nx;a.y=ny;a.life-=dt;
+      if(a.life<=0||nx<-p.enemy.radius||nx>f.width+p.enemy.radius||ny<-p.enemy.radius||ny>f.height+p.enemy.radius)flying.splice(flying.indexOf(a),1);
+    }
+    if(ball.active&&ballTarget&&!enemies.includes(ballTarget)){ballTarget=nearestMagnet();if(!ballTarget)ball.active=false;}
   }
   activateButton.addEventListener('click',()=>{activateBall();canvas.focus?.({preventScroll:true});});
   canvas.addEventListener('contextmenu',e=>e.preventDefault());
@@ -94,7 +129,7 @@ try {
     const perimeter=2*(f.width+f.height),s=Math.random()*perimeter,m=p.enemy.spawnMargin;
     let x,y;
     if(s<f.width){x=s;y=-m;}else if(s<f.width+f.height){x=f.width+m;y=s-f.width;}else if(s<2*f.width+f.height){x=2*f.width+f.height-s;y=f.height+m;}else{x=-m;y=perimeter-s;}
-    enemies.push({x,y,magnetHits:0,magnetized:false});
+    enemies.push({x,y,magnetHits:0,magnetized:false,hp:p.enemy.durability});
   }
   function update(dt){
     const keyboard=unit(Number(keys.has('d'))-Number(keys.has('a')),Number(keys.has('s'))-Number(keys.has('w')));
@@ -125,7 +160,11 @@ try {
       b.x=nx;b.y=ny;
       if(nx<-p.bullet.radius||nx>f.width+p.bullet.radius||ny<-p.bullet.radius||ny>f.height+p.bullet.radius)bullets.splice(i,1);
     }
-    updateBall(dt);
+    player.invincible=Math.max(0,player.invincible-dt);
+    updateBall(dt);updateFlying(dt);
+    for(const t of trail)t.life-=dt;
+    while(trail.length&&(trail[0].life<=0||trail.length>=p.visual.trailMax))trail.shift();
+    if(ball.active&&ball.multiplier>=p.visual.trailThreshold)trail.push({x:ball.x,y:ball.y,life:p.visual.trailSeconds});
   }
   function circle(x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();}
   function drawStick(stick,x,y){
@@ -151,18 +190,22 @@ try {
         ctx.fillRect(e.x-w/2+i*(v.magnetPipWidth+v.magnetPipGap),e.y-p.enemy.radius-v.magnetPipOffset,v.magnetPipWidth,v.magnetPipHeight);
       }
     }
+    for(const t of trail){ctx.save();ctx.globalAlpha=t.life/v.trailSeconds*0.65;circle(t.x,t.y,p.ball.radius,v.ballActive);ctx.restore();}
+    for(const a of flying){ctx.save();ctx.globalAlpha=Math.min(1,a.life/p.chain.flightSeconds+0.2);circle(a.x,a.y,p.enemy.radius,a.magnetized?v.enemyMagnetized:v.enemy);ctx.restore();}
     circle(ball.x,ball.y,p.ball.radius,ball.active?v.ballActive:v.ballIdle);
     ctx.strokeStyle=v.ballOutline;ctx.lineWidth=v.lineWidth;ctx.beginPath();ctx.arc(ball.x,ball.y,p.ball.radius,0,Math.PI*2);ctx.stroke();
     activateButton.textContent=ball.active?'鉄球：起動中':'鉄球起動';
     for(const b of bullets)circle(b.x,b.y,p.bullet.radius,v.bullet);
-    circle(player.x,player.y,p.player.radius,v.player);
+    circle(player.x,player.y,p.player.radius,player.invincible>0?v.playerHit:v.player);
+    status.textContent='HP '+player.hp+'/'+p.player.hp+' ｜ 巻き込み '+ball.combo+' ｜ '+ball.multiplier.toFixed(2)+'倍 ｜ 火力 '+ball.power.toFixed(1);
     const [ux,uy]=currentAim();ctx.strokeStyle=v.player;ctx.beginPath();ctx.moveTo(player.x,player.y);ctx.lineTo(player.x+ux*v.aimLength,player.y+uy*v.aimLength);ctx.stroke();
     if(touchMode){const i=p.touch.guideInset;drawStick(moveStick,i,f.height-i);drawStick(aimStick,f.width-i,f.height-i);}
   }
   function frame(now){const dt=clamp((now-last)/1000,0,f.maxDeltaSeconds);last=now;update(dt);draw();requestAnimationFrame(frame);}
   // Read-only snapshot and pure collision function for automated verification.
-  window.stage2Debug={snapshot:()=>({player:{...player},enemies:enemies.map(e=>({...e})),bullets:bullets.map(b=>({...b})),magnetizedCount:enemies.filter(e=>e.magnetized).length,ball:{...ball},ballTarget:ballTarget?{...ballTarget}:null}),hitTime};
+  window.stage2Debug={snapshot:()=>({player:{...player},enemies:enemies.map(e=>({...e})),bullets:bullets.map(b=>({...b})),magnetizedCount:enemies.filter(e=>e.magnetized).length,ball:{...ball},ballTarget:ballTarget?{...ballTarget}:null,flying:flying.map(a=>({x:a.x,y:a.y,vx:a.vx,vy:a.vy,life:a.life,damage:a.damage})),trail:trail.length}),hitTime};
   window.stage3Debug=window.stage2Debug;
+  window.stage4Debug=window.stage2Debug;
   status.textContent='動作中';requestAnimationFrame(frame);
 } catch(e){status.textContent=`起動できません：${e.message}（HTTPサーバーから開いてください）`;console.error(e);}
 
