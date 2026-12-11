@@ -11,8 +11,8 @@ async function launch({isolated=false,touch=false}={}){
   const painted=new Set(),stroked=new Set();
   const ctx={fillStyle:'',strokeStyle:'',fill(){painted.add(this.fillStyle)},stroke(){stroked.add(this.strokeStyle)},fillRect(){},beginPath(){},arc(){},moveTo(){},lineTo(){},save(){},restore(){}};
   const canvas={getContext:()=>ctx,addEventListener:(n,f)=>canvasEvents[n]=f,getBoundingClientRect:()=>({left:0,top:0,width:960,height:600}),setPointerCapture(){}};
-  const status={textContent:''},restart={addEventListener:(n,f)=>restartEvents[n]=f},window={};
-  const document={querySelector:s=>({'#game':canvas,'#status':status,'#restart':restart})[s],addEventListener:(n,f)=>docEvents[n]=f};
+  const status={textContent:''},restart={addEventListener:(n,f)=>restartEvents[n]=f},activate={addEventListener(){}},window={};
+  const document={querySelector:s=>({'#game':canvas,'#status':status,'#restart':restart,'#activate':activate})[s],addEventListener:(n,f)=>docEvents[n]=f};
   const math=Object.create(Math);math.random=()=>480/3120;
   const env={document,window,fetch:async()=>({ok:true,json:async()=>p}),matchMedia:()=>({matches:touch}),performance:{now:()=>now},addEventListener:(n,f)=>events[n]=f,requestAnimationFrame:f=>nextFrame=f,location:{reload:()=>reloaded=true},Math:math,console:{error(e){throw e}}};
   const keys=Object.keys(env);

@@ -39,7 +39,10 @@
     "magnetEmpty": "#394451",
     "enemyMagnetized": "#b391ff",
     "magnetRing": "#e0ccff",
-    "magnetRingGap": 4
+    "magnetRingGap": 4,
+    "ballIdle": "#9caab9",
+    "ballActive": "#f4d276",
+    "ballOutline": "#e8edf4"
   },
   "touch": {
     "stickRadius": 65,
@@ -49,5 +52,10 @@
     "guideOpacity": 0.36,
     "activeOpacity": 0.65,
     "color": "#c2d8eb"
+  },
+  "ball": {
+    "speed": 400,
+    "radius": 20,
+    "initialOffsetY": 90
   }
 }
