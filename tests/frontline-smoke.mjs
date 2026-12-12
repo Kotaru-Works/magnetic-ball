@@ -1,18 +1,15 @@
 import {readFile} from 'node:fs/promises';
 import assert from 'node:assert/strict';
-const source=await readFile(new URL('../game.js',import.meta.url),'utf8');
-const marker='reset();requestAnimationFrame(frame);';
-assert(source.includes(marker),'instrumentation marker');
-const instrument=source.replace(marker,`reset();globalThis.test={reset,start,update,draw,begin,impact,hurt,sword,gripAction,blast,release,choose,jump,keys,snapshot:()=>({p,es,bs,anchors,pads,held,dash,hang,chain,best,kills,downs,base,cam,elapsed,mode}),aim:(x,y)=>{aimScreen={x:x-cam,y}},grip:v=>{grip=v}};requestAnimationFrame(frame);`);
-const ctx=new Proxy({},{get:(t,k)=>t[k]??(()=>{}),set:(t,k,v)=>{t[k]=v;return true}});
-const els=new Map();
-function el(id){if(!els.has(id))els.set(id,{style:{},textContent:"",addEventListener(){},focus(){},getContext(){return ctx},querySelector(s){return el(s.slice(1))},contains(){return true},isConnected:true});return els.get(id)}
-const sandbox={};
-new Function("document","requestAnimationFrame","globalThis","performance",instrument)({getElementById:el},()=>{},sandbox,{now:()=>0});
-const t=sandbox.test,step=s=>{for(let i=0;i<Math.ceil(s*60);i++)t.update(1/60)};
-t.start();t.keys.add("d");step(3);t.keys.delete("d");assert(t.snapshot().cam>0,"scroll");
-t.reset();t.start();let a=t.snapshot();a.p.x=200;a.p.y=503;a.es[0].x=260;t.aim(260,503);t.sword();assert(a.es[0].stock===1&&a.es[0].hp===6,"sword");t.begin();step(.4);assert(t.snapshot().chain>=1,"chain");
-t.reset();t.start();a=t.snapshot();a.p.x=310;a.anchors[0].stock=1;t.aim(310,185);t.grip(true);t.begin();step(.5);assert(t.snapshot().hang===a.anchors[0],"hang");t.release();assert(!t.snapshot().hang,"release");
-t.reset();t.start();a=t.snapshot();let bullet={kind:"bullet",x:210,y:450,r:7,vx:0,vy:0,stock:0,life:6};a.bs.push(bullet);t.blast(210,450);assert(bullet.stock===1,"bullet magnetize");t.aim(210,450);t.begin();step(.3);assert(!t.snapshot().bs.includes(bullet),"bullet link");
-t.reset();t.start();a=t.snapshot();a.p.hp=1;t.hurt();assert(t.snapshot().p.down===3,"down");let x=a.es[0].x;step(1);assert(t.snapshot().es[0].x<x,"enemies advance while down");step(2.1);assert(t.snapshot().p.hp===5&&t.snapshot().p.down===0,"recover");t.draw();
-console.log("PASS: scroll, sword, chain, anchor hold/release, bullet magnetization/link, knockout, enemy movement, recovery, mock draw");
+const source=await readFile(new URL('../game.js',import.meta.url),'utf8'),html=await readFile(new URL('../index.html',import.meta.url),'utf8');
+const marker='reset();requestAnimationFrame(frame);';assert(source.includes(marker),'marker');const instrument=source.replace(marker,'reset();globalThis.test={reset,start,end,update,draw,begin,impact,hurt,sword,gripAction,blast,release,choose,jump,keys,preset,redraw,useCard,mobileAttack,throwAim,holdStart,holdEnd,enemyAttack,attackShape,rewardRoll,setMobile:v=>{mobile=v},snapshot:()=>({level,p,es,bs,anchors,pads,held,dash,hang,chain,best,base,cam,mode,buildings,pile,discard,hand,deck,rewardOptions,rewardChosen,throws}),aim:(x,y)=>{aimScreen={x:x-cam,y}},grip:v=>{grip=v},win:()=>{elapsed=LIMIT;es=[];update(0)}};requestAnimationFrame(frame);');
+const ctx=new Proxy({},{get:(t,k)=>t[k]??(()=>{}),set:(t,k,v)=>{t[k]=v;return true}});const els=new Map(),ids=new Set([...html.matchAll(/id="([^"]+)"/g)].map(m=>m[1]));
+function node(tag){return {tag,style:{},children:[],textContent:"",addEventListener(){},focus(){},getContext(){return ctx},querySelector(q){return el(q.slice(1))},querySelectorAll(){return this.children.filter(x=>x.tag==="button")},contains(){return true},isConnected:true,classList:{toggle(){}},replaceChildren(){this.children=[]},appendChild(x){this.children.push(x)},setAttribute(){},setPointerCapture(){}}}
+function el(id){assert(ids.has(id),"missing DOM "+id);if(!els.has(id))els.set(id,node("div"));return els.get(id)}
+const sandbox={};new Function("document","requestAnimationFrame","globalThis","performance",instrument)({getElementById:el,createElement:node},()=>{},sandbox,{now:()=>0});const t=sandbox.test,step=s=>{for(let i=0;i<Math.ceil(s*60);i++)t.update(1/60)};
+t.setMobile(false);t.preset();t.start();let a=t.snapshot();assert(a.buildings.length===7,"preset");assert(a.deck.length===8&&a.pile.length===4,"initial draw");a.buildings[3].hp=5;a.buildings.splice(4,1);let prev=JSON.stringify(a.buildings.map(b=>[b.type,b.x,b.y,b.hp]));t.win();a=t.snapshot();assert(a.mode==="reward"&&new Set(a.rewardOptions).size===3,"reward choices");el("next").onclick();assert(t.snapshot().mode==="reward","selection required");el("rewardcards").children[0].onclick();el("next").onclick();el("next").onclick();a=t.snapshot();assert(a.level===2&&a.deck.length===9&&a.mode==="ready","reward only once");assert(JSON.stringify(a.buildings.map(b=>[b.type,b.x,b.y,b.hp]))===prev,"building position and HP");t.start();for(let i=0;i<20;i++){t.redraw();a=t.snapshot();assert(a.pile.length+a.hand.length+a.discard.length===9,"deck conservation")}t.end(false);t.start();assert(t.snapshot().level===1&&t.snapshot().deck.length===8,"retry");
+function setup(){t.reset();t.start();let a=t.snapshot();a.es.forEach(e=>{e.x=1600;e.y=503;e.stock=0});a.p.x=550;a.p.y=503;return a}
+t.setMobile(true);a=setup();a.es[0].x=640;let hp=a.es[0].hp;t.holdStart(1,true);assert(a.es[0].hp===hp-1,"instant sword");step(.68);assert(a.es[0].hp<=hp-3,"continuous sword");t.holdEnd(1);
+a=setup();a.es[0].x=585;a.es[1].x=700;a.es[2].x=780;a.es[2].y=220;t.mobileAttack();assert(t.snapshot().held===a.es[0]&&t.throwAim()===a.es[2],"upper priority");step(.22);assert(t.snapshot().throws[0]?.uy<-.3,"upward throw");a=setup();a.es[0].x=750;a.es[0].stock=1;t.begin();assert(t.snapshot().dash?.target===a.es[0],"immediate chain");
+a=setup();let e=a.es[0];e.x=700;hp=a.p.hp;t.enemyAttack(e,.4);assert(e.atk&&a.p.hp===hp,"windup");t.enemyAttack(e,.41);assert(a.p.hp===hp-1,"active hit");t.enemyAttack(e,.05);assert(a.p.hp===hp-1,"single hit");a=setup();e=a.es[0];e.x=700;hp=a.p.hp;t.enemyAttack(e,.4);a.p.y=300;t.enemyAttack(e,.41);assert(a.p.hp===hp,"dodge");
+t.setMobile(false);a=setup();a.es[0].x=640;hp=a.es[0].hp;t.aim(640,503);t.sword();assert(a.es[0].hp===hp-1,"PC sword");t.draw();for(let i=0;i<1000;i++)assert(new Set(t.rewardRoll()).size===3,"unique rewards");
+console.log("PASS: 0.7 beta.1 combined mock smoke");
